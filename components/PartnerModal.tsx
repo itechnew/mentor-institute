@@ -1,9 +1,9 @@
-
 import React, { useState, useRef, useEffect } from 'react';
 import { useNotifications } from '../context/NotificationsContext';
 import { courses } from '../data/mockData';
 import SearchableDropdown from './SearchableDropdown';
 import { indianDistricts } from '../data/indianDistricts';
+import { registerUser } from '../services/api';
 
 interface PartnerModalProps {
   onClose: () => void;
@@ -22,7 +22,7 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
         name: '',
         mobile: '',
         email: '',
-        joinAs: 'Affiliate' as JoinAsType,
+        joinAs: 'Teacher' as JoinAsType, // FIXED: Changed from invalid value
         affiliateType: 'Individual' as AffiliateType,
         instituteName: '',
         website: '',
@@ -40,6 +40,8 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
     const [errors, setErrors] = useState<Partial<Omit<typeof formData, 'interestedCourses'>> & { interestedCourses?: string }>({});
     const [videoError, setVideoError] = useState('');
     const [isSubmitted, setIsSubmitted] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState('');
     const [citySuggestions, setCitySuggestions] = useState<string[]>([]);
     const { addNotification } = useNotifications();
 
@@ -59,7 +61,6 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         const { name, value } = e.target;
         setFormData(prev => ({ ...prev, [name]: value }));
@@ -72,6 +73,9 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
                 setCitySuggestions([]);
             }
         }
+        
+        // Clear submit error when user starts typing
+        if (submitError) setSubmitError('');
     };
 
     const selectCity = (city: string) => {
@@ -124,35 +128,95 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
     };
 
     const validateForm = () => {
-        const newErrors: Partial<Omit<typeof formData, 'interestedCourses'>> & { interestedCourses?: string } = {};
-        if (!formData.name.trim()) newErrors.name = "Name is required";
-        if (!formData.mobile.trim()) newErrors.mobile = "Mobile number is required";
-        else if (!/^\d{10}$/.test(formData.mobile)) newErrors.mobile = "Mobile number must be 10 digits";
-        if (!formData.email.trim()) newErrors.email = "Email is required";
-        else if (!/\S+@\S+\.\S+/.test(formData.email)) newErrors.email = "Email is invalid";
+        console.log('🔍 VALIDATION STARTED ===');
+        console.log('Current joinAs:', formData.joinAs);
+        console.log('Form data:', formData);
+        
+        const newErrors: any = {};
+        
+        // Basic required fields
+        if (!formData.name.trim()) {
+            newErrors.name = "Name is required";
+            console.log('❌ Name validation failed');
+        }
+        
+        if (!formData.mobile.trim()) {
+            newErrors.mobile = "Mobile number is required";
+            console.log('❌ Mobile validation failed');
+        } else if (!/^\d{10}$/.test(formData.mobile)) {
+            newErrors.mobile = "Mobile number must be 10 digits";
+            console.log('❌ Mobile format validation failed');
+        }
+        
+        if (!formData.email.trim()) {
+            newErrors.email = "Email is required";
+            console.log('❌ Email validation failed');
+        } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
+            newErrors.email = "Email is invalid";
+            console.log('❌ Email format validation failed');
+        }
         
         // Address is required for all roles
-        if (!formData.city.trim()) newErrors.city = "City is required";
-        if (!formData.address.trim()) newErrors.address = "Address is required";
-
-        if (formData.joinAs === 'Affiliate' || formData.joinAs === 'Both') {
-            if (formData.affiliateType === 'Institute' && !formData.instituteName.trim()) {
-                newErrors.instituteName = "Institute name is required";
-            }
+        if (!formData.city.trim()) {
+            newErrors.city = "City is required";
+            console.log('❌ City validation failed');
+        }
+        
+        if (!formData.address.trim()) {
+            newErrors.address = "Address is required";
+            console.log('❌ Address validation failed');
         }
 
+        // Teacher-specific validation
         if (formData.joinAs === 'Teacher' || formData.joinAs === 'Both') {
-            if (!formData.qualification) newErrors.qualification = "Qualification is required";
+            console.log('🔍 Checking teacher validation...');
+            console.log('Qualification:', formData.qualification);
+            console.log('Teaching Experience:', formData.teachingExperience);
+            console.log('Interested Courses:', formData.interestedCourses);
+            
+            if (!formData.qualification) {
+                newErrors.qualification = "Qualification is required";
+                console.log('❌ Qualification validation failed');
+            }
+            
             if (formData.qualification === 'Other' && !formData.otherQualification.trim()) {
                 newErrors.otherQualification = "Please specify your qualification";
+                console.log('❌ Other qualification validation failed');
             }
-            if (!formData.teachingExperience.trim()) newErrors.teachingExperience = "Teaching experience is required";
-            else if (isNaN(Number(formData.teachingExperience))) newErrors.teachingExperience = "Experience must be a number";
-            if (formData.interestedCourses.length === 0) newErrors.interestedCourses = "Please select at least one course";
+            
+            if (!formData.teachingExperience.trim()) {
+                newErrors.teachingExperience = "Teaching experience is required";
+                console.log('❌ Teaching experience validation failed');
+            } else if (isNaN(Number(formData.teachingExperience))) {
+                newErrors.teachingExperience = "Experience must be a number";
+                console.log('❌ Teaching experience format validation failed');
+            }
+            
+            if (formData.interestedCourses.length === 0) {
+                newErrors.interestedCourses = "Please select at least one course";
+                console.log('❌ Interested courses validation failed');
+            }
         }
 
+        // Affiliate-specific validation
+        if (formData.joinAs === 'Affiliate' || formData.joinAs === 'Both') {
+            console.log('🔍 Checking affiliate validation...');
+            console.log('Affiliate Type:', formData.affiliateType);
+            console.log('Institute Name:', formData.instituteName);
+            
+            if (formData.affiliateType === 'Institute' && !formData.instituteName.trim()) {
+                newErrors.instituteName = "Institute name is required";
+                console.log('❌ Institute name validation failed');
+            }
+        }
+
+        console.log('📊 VALIDATION RESULT - Total errors:', Object.keys(newErrors).length);
+        console.log('Specific errors:', newErrors);
+        
         setErrors(newErrors);
-        return Object.keys(newErrors).length === 0 && !videoError;
+        const isValid = Object.keys(newErrors).length === 0 && !videoError;
+        console.log('✅ Form is valid:', isValid);
+        return isValid;
     };
 
     const sendConfirmationEmail = () => {
@@ -184,13 +248,77 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
         console.log("----------------------------------------------");
     };
 
-    const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (validateForm()) {
-            sendConfirmationEmail();
-            sendAdminNotification();
-            addNotification('new_partner', `New registration (${formData.joinAs}) from ${formData.name}.`);
-            setIsSubmitted(true);
+        
+        console.log('=== 🚀 FORM SUBMISSION STARTED ===');
+        console.log('Current form state:', formData);
+
+        const isValid = validateForm();
+        
+        if (!isValid) {
+            console.log('❌ FORM VALIDATION FAILED - Stopping submission');
+            return;
+        }
+
+        console.log('✅ FORM VALIDATION PASSED - Proceeding with API call');
+        
+        setIsSubmitting(true);
+        setSubmitError('');
+
+        try {
+            // Prepare data for Laravel API
+            const apiData: any = {
+                name: formData.name,
+                email: formData.email,
+                mobile: formData.mobile,
+                password: 'defaultPassword123',
+                join_as: formData.joinAs,
+                affiliate_type: formData.affiliateType,
+                city: formData.city,
+                address: formData.address,
+                firm_name: formData.instituteName || '',
+            };
+
+            // Add teacher-specific fields if applicable
+            if (formData.joinAs === 'Teacher' || formData.joinAs === 'Both') {
+                apiData.specialization = formData.qualification === 'Other' 
+                    ? formData.otherQualification 
+                    : formData.qualification;
+                apiData.teaching_experience = formData.teachingExperience;
+                
+                // Ensure specialization is never empty
+                if (!apiData.specialization) {
+                    apiData.specialization = 'General Education';
+                    console.log('⚠️  Setting default specialization');
+                }
+            }
+
+            console.log('📤 FINAL API PAYLOAD:', apiData);
+            console.log('🌐 Making API call to Laravel...');
+
+            // Call Laravel API
+            const response = await registerUser(apiData);
+            
+            console.log('✅ API CALL SUCCESSFUL');
+            console.log('API Response:', response);
+
+            if (response.status === 'success') {
+                console.log('🎉 REGISTRATION SUCCESSFUL');
+                // Success - show confirmation and close modal
+                sendConfirmationEmail();
+                sendAdminNotification();
+                addNotification('new_partner', `New registration (${formData.joinAs}) from ${formData.name}.`);
+                setIsSubmitted(true);
+            } else {
+                console.log('❌ REGISTRATION FAILED IN RESPONSE');
+                setSubmitError(response.message || 'Registration failed. Please try again.');
+            }
+        } catch (error: any) {
+            console.error('💥 API ERROR:', error);
+            setSubmitError(error.message || 'Failed to submit application. Please try again.');
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
@@ -201,7 +329,18 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
         <>
             <div className="relative">
                 <label htmlFor="city" className="block text-sm font-medium text-gray-700">City</label>
-                <input type="text" name="city" id="city" value={formData.city} onChange={handleChange} ref={cityInputRef} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" required autoComplete="off" />
+                <input 
+                    type="text" 
+                    name="city" 
+                    id="city" 
+                    value={formData.city} 
+                    onChange={handleChange} 
+                    ref={cityInputRef} 
+                    className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" 
+                    required 
+                    autoComplete="off" 
+                    disabled={isSubmitting}
+                />
                 {citySuggestions.length > 0 && (
                     <div ref={suggestionsRef} className="absolute z-10 w-full bg-white border border-gray-300 rounded-md mt-1 max-h-40 overflow-y-auto shadow-lg">
                         {citySuggestions.map(city => (
@@ -215,17 +354,59 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
             </div>
             <div>
                 <label htmlFor="address" className="block text-sm font-medium text-gray-700">Address</label>
-                <textarea id="address" name="address" rows={3} required value={formData.address} onChange={handleChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm"></textarea>
+                <textarea 
+                    id="address" 
+                    name="address" 
+                    rows={3} 
+                    required 
+                    value={formData.address} 
+                    onChange={handleChange} 
+                    className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm"
+                    disabled={isSubmitting}
+                ></textarea>
                 {errors.address && <p className="text-red-500 text-xs mt-1">{errors.address}</p>}
             </div>
         </>
     );
 
+    // Course selection component
+    const renderCourseSelection = () => (
+        <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+                Interested Courses (Select at least one)
+            </label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2 border border-gray-300 rounded-md">
+                {courses.map(course => (
+                    <div key={course.id} className="flex items-center">
+                        <input
+                            id={`course-${course.id}`}
+                            type="checkbox"
+                            checked={formData.interestedCourses.includes(course.id)}
+                            onChange={() => handleCourseChange(course.id)}
+                            className="h-4 w-4 text-brand-purple focus:ring-brand-purple border-gray-300 rounded"
+                            disabled={isSubmitting}
+                        />
+                        <label htmlFor={`course-${course.id}`} className="ml-2 text-sm text-gray-700">
+                            {course.title}
+                        </label>
+                    </div>
+                ))}
+            </div>
+            {errors.interestedCourses && <p className="text-red-500 text-xs mt-1">{errors.interestedCourses}</p>}
+        </div>
+    );
+
     return (
         <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-2xl relative max-h-[90vh] overflow-y-auto">
-                <button onClick={onClose} className="absolute top-4 right-4 text-gray-500 hover:text-gray-800">
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                <button 
+                    onClick={onClose} 
+                    className="absolute top-4 right-4 text-gray-500 hover:text-gray-800"
+                    disabled={isSubmitting}
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
                 </button>
                 
                 {isSubmitted ? (
@@ -235,30 +416,68 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
                         </svg>
                         <h2 className="mt-4 text-2xl font-bold text-brand-navy">Application Received!</h2>
                         <p className="mt-2 text-gray-700">Thank you for your interest in joining us. Our team will review your application and be in touch shortly.</p>
-                        <button onClick={onClose} className="mt-6 px-6 py-2 bg-brand-navy text-white font-semibold rounded-md shadow-md hover:bg-opacity-90 transition-colors">
+                        <button 
+                            onClick={onClose} 
+                            className="mt-6 px-6 py-2 bg-brand-navy text-white font-semibold rounded-md shadow-md hover:bg-opacity-90 transition-colors"
+                        >
                             Close
                         </button>
                     </div>
                 ) : (
                 <>
                 <h2 className="text-2xl font-bold text-brand-navy mb-4">Join Us</h2>
+                
+                {/* API Error Display */}
+                {submitError && (
+                    <div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded">
+                        <strong>Error:</strong> {submitError}
+                    </div>
+                )}
+
                 <form onSubmit={handleSubmit} className="space-y-4">
                     {/* Basic Info */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label htmlFor="name" className="block text-sm font-medium text-gray-700">Full Name</label>
-                            <input type="text" name="name" id="name" value={formData.name} onChange={handleChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" required />
+                            <input 
+                                type="text" 
+                                name="name" 
+                                id="name" 
+                                value={formData.name} 
+                                onChange={handleChange} 
+                                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" 
+                                required 
+                                disabled={isSubmitting}
+                            />
                             {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name}</p>}
                         </div>
                         <div>
                             <label htmlFor="mobile" className="block text-sm font-medium text-gray-700">Mobile Number</label>
-                            <input type="tel" name="mobile" id="mobile" value={formData.mobile} onChange={handleChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" required />
+                            <input 
+                                type="tel" 
+                                name="mobile" 
+                                id="mobile" 
+                                value={formData.mobile} 
+                                onChange={handleChange} 
+                                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" 
+                                required 
+                                disabled={isSubmitting}
+                            />
                              {errors.mobile && <p className="text-red-500 text-xs mt-1">{errors.mobile}</p>}
                         </div>
                     </div>
                     <div>
                         <label htmlFor="email" className="block text-sm font-medium text-gray-700">Email Address</label>
-                        <input type="email" name="email" id="email" value={formData.email} onChange={handleChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" required />
+                        <input 
+                            type="email" 
+                            name="email" 
+                            id="email" 
+                            value={formData.email} 
+                            onChange={handleChange} 
+                            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" 
+                            required 
+                            disabled={isSubmitting}
+                        />
                          {errors.email && <p className="text-red-500 text-xs mt-1">{errors.email}</p>}
                     </div>
                     <div>
@@ -266,7 +485,16 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
                         <div className="mt-2 flex items-center space-x-4 sm:space-x-6">
                             {(['Teacher', 'Affiliate', 'Both'] as JoinAsType[]).map(option => (
                                 <div key={option} className="flex items-center">
-                                    <input id={`joinAs-${option}`} name="joinAs" type="radio" value={option} checked={formData.joinAs === option} onChange={handleRadioChange} className="focus:ring-brand-purple h-4 w-4 text-brand-purple border-gray-300" />
+                                    <input 
+                                        id={`joinAs-${option}`} 
+                                        name="joinAs" 
+                                        type="radio" 
+                                        value={option} 
+                                        checked={formData.joinAs === option} 
+                                        onChange={handleRadioChange} 
+                                        className="focus:ring-brand-purple h-4 w-4 text-brand-purple border-gray-300" 
+                                        disabled={isSubmitting}
+                                    />
                                     <label htmlFor={`joinAs-${option}`} className="ml-2 block text-sm text-gray-900">{option}</label>
                                 </div>
                             ))}
@@ -282,7 +510,16 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
                                 <div className="mt-2 flex items-center space-x-4 sm:space-x-6">
                                     {(['Individual', 'Institute'] as AffiliateType[]).map(option => (
                                         <div key={option} className="flex items-center">
-                                            <input id={`affiliateType-${option}`} name="affiliateType" type="radio" value={option} checked={formData.affiliateType === option} onChange={handleRadioChange} className="focus:ring-brand-purple h-4 w-4 text-brand-purple border-gray-300" />
+                                            <input 
+                                                id={`affiliateType-${option}`} 
+                                                name="affiliateType" 
+                                                type="radio" 
+                                                value={option} 
+                                                checked={formData.affiliateType === option} 
+                                                onChange={handleRadioChange} 
+                                                className="focus:ring-brand-purple h-4 w-4 text-brand-purple border-gray-300" 
+                                                disabled={isSubmitting}
+                                            />
                                             <label htmlFor={`affiliateType-${option}`} className="ml-2 block text-sm text-gray-900">{option}</label>
                                         </div>
                                     ))}
@@ -292,16 +529,33 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                      <div>
                                         <label htmlFor="instituteName" className="block text-sm font-medium text-gray-700">Institute Name</label>
-                                        <input type="text" name="instituteName" id="instituteName" value={formData.instituteName} onChange={handleChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" required />
+                                        <input 
+                                            type="text" 
+                                            name="instituteName" 
+                                            id="instituteName" 
+                                            value={formData.instituteName} 
+                                            onChange={handleChange} 
+                                            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" 
+                                            required 
+                                            disabled={isSubmitting}
+                                        />
                                         {errors.instituteName && <p className="text-red-500 text-xs mt-1">{errors.instituteName}</p>}
                                     </div>
                                     <div>
                                         <label htmlFor="website" className="block text-sm font-medium text-gray-700">Website (Optional)</label>
-                                        <input type="url" name="website" id="website" value={formData.website} onChange={handleChange} placeholder="https://example.com" className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" />
+                                        <input 
+                                            type="url" 
+                                            name="website" 
+                                            id="website" 
+                                            value={formData.website} 
+                                            onChange={handleChange} 
+                                            placeholder="https://example.com" 
+                                            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" 
+                                            disabled={isSubmitting}
+                                        />
                                     </div>
                                 </div>
                             )}
-                            {/* Address fields only render here if role is ONLY Affiliate */}
                             {formData.joinAs === 'Affiliate' && renderAddressFields()}
                          </div>
                     )}
@@ -313,61 +567,63 @@ const PartnerModal: React.FC<PartnerModalProps> = ({ onClose }) => {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
                                     <label htmlFor="qualification" className="block text-sm font-medium text-gray-700">Highest Qualification</label>
-                                    <SearchableDropdown options={qualifications} value={formData.qualification} onChange={handleQualificationChange} id="qualification" required />
+                                    <SearchableDropdown 
+                                        options={qualifications} 
+                                        value={formData.qualification} 
+                                        onChange={handleQualificationChange} 
+                                        id="qualification" 
+                                        required 
+                                        disabled={isSubmitting}
+                                    />
                                     {errors.qualification && <p className="text-red-500 text-xs mt-1">{errors.qualification}</p>}
                                 </div>
                                 {formData.qualification === 'Other' ? (
                                     <div>
                                         <label htmlFor="otherQualification" className="block text-sm font-medium text-gray-700">Please Specify</label>
-                                        <input type="text" name="otherQualification" id="otherQualification" value={formData.otherQualification} onChange={handleChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" required />
+                                        <input 
+                                            type="text" 
+                                            name="otherQualification" 
+                                            id="otherQualification" 
+                                            value={formData.otherQualification} 
+                                            onChange={handleChange} 
+                                            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" 
+                                            required 
+                                            disabled={isSubmitting}
+                                        />
                                         {errors.otherQualification && <p className="text-red-500 text-xs mt-1">{errors.otherQualification}</p>}
                                     </div>
                                 ) : <div />}
                              </div>
                             <div>
                                 <label htmlFor="teachingExperience" className="block text-sm font-medium text-gray-700">Teaching Experience (in years)</label>
-                                <input type="number" name="teachingExperience" id="teachingExperience" value={formData.teachingExperience} onChange={handleChange} className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" required />
+                                <input 
+                                    type="number" 
+                                    name="teachingExperience" 
+                                    id="teachingExperience" 
+                                    value={formData.teachingExperience} 
+                                    onChange={handleChange} 
+                                    className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" 
+                                    required 
+                                    disabled={isSubmitting}
+                                />
                                 {errors.teachingExperience && <p className="text-red-500 text-xs mt-1">{errors.teachingExperience}</p>}
                             </div>
 
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Interested Courses to Teach</label>
-                                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 border border-gray-200 p-3 rounded-md">
-                                    {courses.map(course => (
-                                        <div key={course.id} className="flex items-start">
-                                            <div className="flex items-center h-5">
-                                                <input id={`course-${course.id}`} name="interestedCourses" type="checkbox" checked={formData.interestedCourses.includes(course.id)} onChange={() => handleCourseChange(course.id)} className="focus:ring-brand-purple h-4 w-4 text-brand-purple border-gray-300 rounded" />
-                                            </div>
-                                            <div className="ml-3 text-sm">
-                                                <label htmlFor={`course-${course.id}`} className="font-medium text-gray-700">{course.title}</label>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                                {errors.interestedCourses && <p className="text-red-500 text-xs mt-1">{errors.interestedCourses}</p>}
-                            </div>
+                            {/* Course Selection */}
+                            {renderCourseSelection()}
                             
-                            <div>
-                                <label htmlFor="resume" className="block text-sm font-medium text-gray-700">Upload Resume</label>
-                                <input type="file" name="resume" id="resume" onChange={handleFileChange} className="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-brand-purple file:bg-opacity-80 file:text-white hover:file:bg-opacity-100 cursor-pointer" />
-                            </div>
-                            <div>
-                                <label htmlFor="videoLink" className="block text-sm font-medium text-gray-700">Short Video Link (Optional)</label>
-                                <input type="url" name="videoLink" id="videoLink" value={formData.videoLink} onChange={handleChange} placeholder="https://youtube.com/..." className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-purple focus:border-brand-purple sm:text-sm" />
-                            </div>
-                            <div>
-                                <label htmlFor="videoFile" className="block text-sm font-medium text-gray-700">Or Upload Video (max 5MB, optional)</label>
-                                <input type="file" name="videoFile" id="videoFile" onChange={handleVideoFileChange} accept="video/*" className="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-brand-purple file:bg-opacity-80 file:text-white hover:file:bg-opacity-100 cursor-pointer" />
-                                {videoError && <p className="text-red-500 text-xs mt-1">{videoError}</p>}
-                            </div>
-                            {/* Address fields render here for Teacher or Both */}
-                            {renderAddressFields()}
+                            {/* Address fields for Teacher and Both */}
+                            {(formData.joinAs === 'Teacher' || formData.joinAs === 'Both') && renderAddressFields()}
                         </div>
                     )}
                     
                     <div className="pt-4">
-                        <button type="submit" className="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-brand-navy hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-navy">
-                            Submit Application
+                        <button 
+                            type="submit" 
+                            className="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-brand-navy hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-navy disabled:opacity-50"
+                            disabled={isSubmitting}
+                        >
+                            {isSubmitting ? 'Submitting...' : 'Submit Application'}
                         </button>
                     </div>
                 </form>

@@ -1,15 +1,18 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { users } from '../../data/mockData';
 import type { Partner } from '../../types';
 import AddEditPartnerModal from '../../components/AddEditPartnerModal';
 import ConfirmationModal from '../../components/ConfirmationModal';
 import { useSearch } from '../../context/SearchContext';
+import { registerUser } from '../../services/api'; // Import your API function
 
 const ManagePartners: React.FC = () => {
   const [partners, setPartners] = useState<Partner[]>(users.filter(u => u.role === 'partner') as Partner[]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPartner, setEditingPartner] = useState<Partner | null>(null);
   const [deletingPartner, setDeletingPartner] = useState<Partner | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [apiError, setApiError] = useState('');
   const { searchQuery } = useSearch();
 
   const filteredPartners = useMemo(() => {
@@ -25,6 +28,12 @@ const ManagePartners: React.FC = () => {
         (partner.city && partner.city.toLowerCase().includes(lowercasedQuery))
     );
   }, [partners, searchQuery]);
+
+  // Fetch partners from Laravel API on component mount
+  useEffect(() => {
+    // You can add a function here to fetch existing partners from Laravel
+    // For now, we'll keep using mock data
+  }, []);
 
   const handleCommissionChange = (partnerId: number, commission: string) => {
     const newCommission = parseInt(commission, 10);
@@ -50,39 +59,87 @@ const ManagePartners: React.FC = () => {
   const handleOpenAddModal = () => {
     setEditingPartner(null);
     setIsModalOpen(true);
+    setApiError('');
   };
 
   const handleOpenEditModal = (partner: Partner) => {
     setEditingPartner(partner);
     setIsModalOpen(true);
+    setApiError('');
   };
 
   const handleCloseModal = () => {
     setIsModalOpen(false);
     setEditingPartner(null);
+    setApiError('');
   };
   
-  const handleSavePartner = (partnerData: Omit<Partner, 'id' | 'role' | 'earnings'>) => {
+  const handleSavePartner = async (partnerData: Omit<Partner, 'id' | 'role' | 'earnings'>) => {
     if (editingPartner) {
-        // Edit
+        // Edit existing partner (for now, keep local update)
         const updatedPartners = partners.map(p => p.id === editingPartner.id ? { ...editingPartner, ...partnerData } : p);
         setPartners(updatedPartners);
         const userIndex = users.findIndex(u => u.id === editingPartner.id);
         if (userIndex > -1) {
             users[userIndex] = { ...users[userIndex], ...partnerData };
         }
+        handleCloseModal();
     } else {
-        // Add
-        const newPartner: Partner = {
-            ...partnerData,
-            id: Date.now(),
-            role: 'partner',
-            earnings: { total: 0, daily: 0 },
-        };
-        setPartners(prev => [...prev, newPartner]);
-        users.push(newPartner);
+        // ADD NEW PARTNER - Call Laravel API
+        setLoading(true);
+        setApiError('');
+
+        try {
+            // Prepare data for Laravel API
+            const apiData = {
+                name: partnerData.name,
+                email: partnerData.email,
+                mobile: partnerData.mobile || '',
+                password: partnerData.password || 'defaultPassword123',
+                join_as: 'partner',
+                affiliate_type: partnerData.partnerType,
+                city: partnerData.city,
+                address: partnerData.address || '',
+                firm_name: partnerData.firmName || '',
+                specialization: '', // Not needed for partner-only registration
+            };
+
+            console.log('Sending to Laravel API:', apiData);
+
+            // Call Laravel API
+            const response = await registerUser(apiData);
+            
+            console.log('Laravel API Response:', response);
+
+            if (response.status === 'success') {
+                // Create local partner with data from API response
+                const newPartner: Partner = {
+                    ...partnerData,
+                    id: response.data?.user_id || Date.now(), // Use Laravel user_id
+                    affiliateId: response.data?.partner_affiliate_id || `AFF${Date.now()}`,
+                    role: 'partner',
+                    earnings: { total: 0, daily: 0 },
+                    commissionPercentage: 10, // Default from Laravel
+                };
+
+                // Update local state
+                setPartners(prev => [...prev, newPartner]);
+                users.push(newPartner);
+
+                handleCloseModal();
+                
+                // Show success message
+                alert('Partner registered successfully in the system!');
+            } else {
+                setApiError(response.message || 'Registration failed. Please try again.');
+            }
+        } catch (error) {
+            console.error('API Error:', error);
+            setApiError(error.message || 'Failed to register partner. Please try again.');
+        } finally {
+            setLoading(false);
+        }
     }
-    handleCloseModal();
   };
 
   const handleDeleteClick = (partner: Partner) => {
@@ -105,8 +162,22 @@ const ManagePartners: React.FC = () => {
       <div className="bg-white p-6 rounded-xl shadow-lg">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-2">
           <h2 className="text-xl font-bold text-gray-800">Partners (Affiliates) ({filteredPartners.length})</h2>
-          <button onClick={handleOpenAddModal} className="px-4 py-2 bg-brand-purple text-white rounded-md hover:bg-opacity-90 transition-colors w-full sm:w-auto">Add Partner</button>
+          <button 
+            onClick={handleOpenAddModal} 
+            className="px-4 py-2 bg-brand-purple text-white rounded-md hover:bg-opacity-90 transition-colors w-full sm:w-auto"
+            disabled={loading}
+          >
+            {loading ? 'Adding...' : 'Add Partner'}
+          </button>
         </div>
+
+        {/* API Error Display */}
+        {apiError && (
+          <div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded">
+            {apiError}
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <table className="min-w-full bg-white">
             <thead className="bg-slate-100">
@@ -165,21 +236,23 @@ const ManagePartners: React.FC = () => {
           </table>
         </div>
       </div>
-       {isModalOpen && (
+      
+      {isModalOpen && (
         <AddEditPartnerModal
             partner={editingPartner}
             onClose={handleCloseModal}
             onSave={handleSavePartner}
         />
-    )}
-     {deletingPartner && (
+      )}
+      
+      {deletingPartner && (
         <ConfirmationModal
             title="Delete Partner"
             message={`Are you sure you want to delete ${deletingPartner.name}? This action cannot be undone.`}
             onConfirm={confirmDelete}
             onCancel={() => setDeletingPartner(null)}
         />
-    )}
+      )}
     </>
   );
 };
